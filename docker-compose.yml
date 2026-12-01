@@ -9,12 +9,12 @@ services:
       - "${APP_PORT:-8085}:80"
     volumes:
       - ./frontend:/usr/share/nginx/html:ro
+      - ./nginx/.htpasswd:/etc/nginx/.htpasswd:ro
       # TODO F3: montar .htpasswd en la ruta elegida de Nginx, en solo lectura.
     networks: [publica, privada]
     # TODO F3: decidir reinicio y dependencia del backend una vez conectado.
 
   backend:
-    profiles: [taller]
     build: ./backend
     environment:
       PORT: 3000
@@ -32,30 +32,44 @@ services:
     # TODO F3: healthcheck de /api/health y dependencia de MariaDB saludable.
 
   mariadb:
-    profiles: [taller]
     image: mariadb:11.4
     environment:
       TZ: Europe/Madrid
+      MARIADB_DATABASE: ${DB_NAME:-}
+      MARIADB_USER: ${DB_USER:-}
+      MARIADB_PASSWORD: ${DB_PASSWORD:-}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-}
       # TODO F3: configurar MARIADB_DATABASE, MARIADB_USER,
       # MARIADB_PASSWORD y MARIADB_ROOT_PASSWORD con las variables .env.
     networks: [privada]
+    volumes:
+      - datos_mariadb:/var/lib/mysql
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
     # TODO F3: volumen datos_mariadb en /var/lib/mysql.
     # TODO F3: montar database/init.sql en /docker-entrypoint-initdb.d/01-init.sql:ro.
     # TODO F3: healthcheck con healthcheck.sh --connect --innodb_initialized.
     # No publicar el puerto 3306.
 
   phpmyadmin:
-    profiles: [taller]
     image: phpmyadmin:5.2.2-apache
     environment:
       PMA_HOST: mariadb
+      PMA_ABSOLUTE_URI: http://localhost:8085/phpmyadmin/
       # TODO F3: PMA_ABSOLUTE_URI para acceso a través de /phpmyadmin/.
     networks: [privada]
+    depends_on:
+      mariadb:
+        condition: service_healthy
+
     # TODO F3: dependencia y acceso restringido a través de Nginx.
     # No publicar un puerto externo para saltarse esa protección.
 
   backup:
-    profiles: [taller]
     image: mariadb:11.4
     command: ["sh", "/scripts/backup.sh"]
     environment:
